@@ -1158,34 +1158,91 @@ fn point_in_poly(x: f32, y: f32, poly: &[(f32, f32)]) -> bool {
 
 /// egui 自带字体不含中文，必须挂一个系统字体，否则界面全是方块。
 /// 优先选纯 TTF（egui 对 TTC 字体集合支持不稳）。
+/// 给 egui 挂一个含中文字形的系统字体。
+///
+/// egui 自带字体只有拉丁字符，不挂 CJK 字体的话界面上所有中文都是方块。
+///
+/// **不从写死的路径列表里找**：各系统字体位置差异太大，而且会变
+/// （macOS 新版把 PingFang.ttc 从 /System/Library/Fonts 挪走了，
+/// 导致界面上中文全变方块——踩过这个坑）。
+///
+/// 改用 font-kit 枚举系统字体：它在各平台分别走 CoreText / DirectWrite /
+/// fontconfig，拿到的是系统真正注册过的字体家族，不依赖任何路径约定。
 fn install_chinese_font(ctx: &egui::Context) {
-    let candidates = [
-        "C:/Windows/Fonts/simhei.ttf",
-        "C:/Windows/Fonts/Deng.ttf",
-        "C:/Windows/Fonts/msyh.ttc",
-        "/System/Library/Fonts/PingFang.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    /// 按优先级排列的字体家族名（小写匹配）。
+    ///
+    /// 优先选「简体中文黑体」类：字形与 UI 风格最搭，且一定覆盖 GB2312。
+    /// 后面的兜底项覆盖繁体/日文源（Hiragino 这类也含简体字形）。
+    const PREFERRED: &[&str] = &[
+        // 跨平台通用
+        "noto sans cjk sc", "noto sans cjk", "source han sans sc",
+        // Windows
+        "microsoft yahei", "microsoft yahei ui", "simhei", "dengxian",
+        // macOS
+        "pingfang sc", "pingfang", "hiragino sans gb", "heiti sc",
+        "stheiti", "songti sc",
+        // Linux
+        "wenquanyi micro hei", "wenquanyi zen hei", "droid sans fallback",
     ];
-    for path in candidates {
-        let Ok(data) = std::fs::read(path) else { continue };
-        let mut fonts = egui::FontDefinitions::default();
-        fonts
-            .font_data
-            .insert(
-                "cjk".to_owned(),
-                std::sync::Arc::new(egui::FontData::from_owned(data)),
-            );
-        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-            fonts
-                .families
-                .entry(family)
-                .or_default()
-                .insert(0, "cjk".to_owned());
+
+    let source = font_kit::source::SystemSource::new();
+    let families = match source.all_families() {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("[ui] 无法枚举系统字体（{e}），界面中文可能显示为方块");
+            return;
         }
-        ctx.set_fonts(fonts);
-        return;
+    };
+
+    // 先在系统字体里按优先级找；找不到再退化成模糊匹配
+    let mut chosen: Option<String> = None;
+    for want in PREFERRED {
+        if let Some(f) = families.iter().find(|f| f.to_lowercase() == *want) {
+            chosen = Some(f.clone());
+            break;
+        }
     }
+    if chosen.is_none() {
+        // 模糊匹配：名字里带这些关键词的都可能是中文字体
+        chosen = families.iter().find(|f| {
+            let l = f.to_lowercase();
+            l.contains("cjk") || l.contains("hei") || l.contains("song")
+                || l.contains("ming") || l.contains("gothic")
+        }).cloned();
+    }
+
+    let Some(family) = chosen else {
+        eprintln!(
+            "[ui] 警告：系统里没找到中文字体（共 {} 个字体家族），界面中文将显示为方块",
+            families.len()
+        );
+        return;
+    };
+
+    // 取该家族的第一个字体文件
+    let data = (|| -> Option<Vec<u8>> {
+        let handle = source.select_family_by_name(&family).ok()?.fonts().first()?.clone();
+        let font = handle.load().ok()?;
+        let bytes = font.copy_font_data()?;
+        Some((*bytes).clone())
+    })();
+
+    let Some(bytes) = data else {
+        eprintln!("[ui] 找到字体家族「{family}」但读取字体数据失败");
+        return;
+    };
+
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "cjk".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+    );
+    // 放在最前面：CJK 字体通常也含拉丁字母，优先用它能保证中英混排风格统一
+    for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.entry(fam).or_default().insert(0, "cjk".to_owned());
+    }
+    ctx.set_fonts(fonts);
+    eprintln!("[ui] 已加载中文字体: {family}");
 }
 
 fn find_default_config() -> PathBuf {

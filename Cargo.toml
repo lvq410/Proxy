@@ -61,6 +61,11 @@ eframe = { version = "0.34", default-features = false, features = ["default_font
 tray-icon = { version = "0.19", optional = true }
 # 配置文件选择需要系统原生文件对话框，egui 本身不提供
 rfd = { version = "0.14", optional = true }
+# 枚举系统字体（各平台走原生 API：macOS CoreText / Windows DirectWrite /
+# Linux fontconfig）。egui 自带字体不含 CJK，必须从系统里找一个，
+# 但各平台字体路径差异很大，写死路径不可靠——macOS 新版就把 PingFang
+# 挪了位置，导致界面上中文全变方块。
+font-kit = { version = "0.14", optional = true }
 
 # 托盘恢复窗口必须直接调 Win32：
 # 窗口最小化后 eframe 停止渲染，request_repaint 也唤不醒，
@@ -81,4 +86,4 @@ default = ["gui"]
 #   - 容器构建：交叉编译 musl 时 glib/gobject 找不到 sysroot
 #   - Android：走 Kotlin 壳，不需要这套
 # windows-sys 只被 GUI 的进程管理（停止/重启代理）用到
-gui = ["dep:eframe", "dep:tray-icon", "dep:rfd", "dep:windows-sys"]
+gui = ["dep:eframe", "dep:tray-icon", "dep:rfd", "dep:font-kit", "dep:windows-sys"]
