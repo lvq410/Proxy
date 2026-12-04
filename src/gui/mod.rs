@@ -151,6 +151,14 @@ struct App {
     tray_signal: Arc<TraySignal>,
     /// 底部临时提示：文本 + 过期时刻。到期自动消失，避免一句提示永久挂在那里。
     status_msg: Option<(String, Instant)>,
+    /// 启动阶段就因为配置问题失败时的原因。
+    /// 有值时「未连接」的提示改用它，避免把"连不上"这种症状当原因展示。
+    startup_error: Option<String>,
+    /// 模态错误对话框：(标题, 详情)。
+    ///
+    /// 配置加载/校验失败这类问题必须让用户看见——底部提示 5 秒就消失，
+    /// 很容易被忽略，而用户会误以为"点完就生效了"。
+    error_dialog: Option<(String, String)>,
 }
 
 impl App {
@@ -180,6 +188,8 @@ impl App {
             tray,
             tray_signal,
             status_msg: None,
+            startup_error: None,
+            error_dialog: None,
         };
 
         // 打开界面就确保代理在跑：没跑就拉起来。
@@ -187,19 +197,41 @@ impl App {
         // 否则窗口会白屏卡住。
         if !proxy_running() {
             let cfg = PathBuf::from(&app.config_path);
-            app.toast("正在启动代理…");
-            // 结果必须回写到共享状态，UI 帧循环里取走显示。
-            // 只 eprintln 是不够的：release 版是无控制台窗口的，那行输出根本看不到，
-            // 状态栏就会永远停在"正在启动代理…"（已踩过）。
-            let shared_for_msg = app.shared.clone();
-            std::thread::spawn(move || {
-                let msg = match start_proxy_if_needed(&cfg) {
-                    Ok(m) => m,
-                    Err(e) => format!("自动启动代理失败: {e}"),
-                };
-                eprintln!("[ui] {msg}");
-                shared_for_msg.set_message(msg);
-            });
+
+            // 启动前先校验配置。
+            //
+            // 不校验的话，配置非法时代理进程会立刻退出，界面只能报
+            // "连不上管理通道"——这是症状不是原因，用户根本看不出
+            // 是配置文件写错了（实测踩过）。这里直接给出根因。
+            if let Err(e) = app.validate_config(&cfg) {
+                app.show_error(
+                    "配置无法加载",
+                    format!(
+                        "配置文件：
+{}
+
+错误详情：
+{}",
+                        cfg.display(),
+                        e
+                    ),
+                );
+                app.startup_error = Some(e);
+            } else {
+                app.toast("正在启动代理…");
+                // 结果必须回写到共享状态，UI 帧循环里取走显示。
+                // 只 eprintln 是不够的：release 版是无控制台窗口的，那行输出根本看不到，
+                // 状态栏就会永远停在"正在启动代理…"（已踩过）。
+                let shared_for_msg = app.shared.clone();
+                std::thread::spawn(move || {
+                    let msg = match start_proxy_if_needed(&cfg) {
+                        Ok(m) => m,
+                        Err(e) => format!("自动启动代理失败: {e}"),
+                    };
+                    eprintln!("[ui] {msg}");
+                    shared_for_msg.set_message(msg);
+                });
+            }
         }
 
         app
@@ -223,14 +255,74 @@ impl App {
 
         // 先校验配置，避免用一个坏配置把正在跑的服务停掉
         if let Err(e) = self.validate_config(&path) {
-            self.toast(format!("配置不可用，未重启: {e}"));
+            self.show_error(
+                "配置无法加载",
+                format!(
+                    "配置文件：
+{}
+
+错误详情：
+{}",
+                    path.display(),
+                    e
+                ),
+            );
             return;
         }
 
         match restart_proxy(&path) {
             Ok(msg) => self.toast(msg),
-            Err(e) => self.toast(format!("重启代理失败: {e}")),
+            Err(e) => self.show_error(
+                "重启代理失败",
+                format!("配置文件：
+{}
+
+{}", path.display(), e),
+            ),
         }
+    }
+
+    /// 绘制模态错误对话框。
+    ///
+    /// 用 `Modal` 而不是 `Window`：后者可以被拖到主窗口外面，
+    /// 也可以被主界面盖住，用户在那种状态下很难理解"为什么操作没反应"。
+    fn error_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some((title, detail)) = self.error_dialog.clone() else {
+            return;
+        };
+
+        egui::Modal::new(egui::Id::new("error_dialog")).show(ctx, |ui| {
+            ui.set_width(520.0);
+            ui.heading(
+                egui::RichText::new(&title)
+                    .color(egui::Color32::from_rgb(200, 70, 70)),
+            );
+            ui.add_space(8.0);
+
+            // 详情用可滚动只读区域：配置解析错误可能很长（含行号、yaml 片段）
+            egui::ScrollArea::vertical()
+                .max_height(260.0)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut detail.as_str())
+                            .desired_width(f32::INFINITY)
+                            .font(egui::TextStyle::Monospace)
+                            .interactive(false),
+                    );
+                });
+
+            ui.add_space(10.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("知道了").clicked() {
+                    self.error_dialog = None;
+                }
+            });
+        });
+    }
+
+    /// 弹一个必须手动关闭的错误对话框。
+    fn show_error(&mut self, title: impl Into<String>, detail: impl Into<String>) {
+        self.error_dialog = Some((title.into(), detail.into()));
     }
 
     /// 用代理自带的 --check 做静态校验（不启动监听）
@@ -555,6 +647,9 @@ impl eframe::App for App {
             });
             ui.add_space(2.0);
         });
+
+        // 错误对话框放最后绘制，保证浮在所有面板之上
+        self.error_dialog_ui(ctx);
     }
 }
 
@@ -575,9 +670,28 @@ impl App {
 
             if ui.add(btn).on_hover_text("点击选择配置文件（会重启代理）").clicked() {
                 if let Some(picked) = pick_config_file(&self.config_path) {
-                    self.config_path = picked.display().to_string();
-                    // 选中即应用：代理启动时固定了配置路径，换文件必须重启它
-                    self.apply_config();
+                    // 先校验，通过了才改界面上的路径。
+                    // 直接先赋值的话，配置有错时界面会显示成新路径，
+                    // 但实际代理还在用旧配置——用户看到的和实际跑的不一致。
+                    if let Err(e) = self.validate_config(&picked) {
+                        self.show_error(
+                            "配置无法加载",
+                            format!(
+                                "配置文件：
+{}
+
+错误详情：
+{}",
+                                picked.display(),
+                                e
+                            ),
+                        );
+                    } else {
+                        self.config_path = picked.display().to_string();
+                        self.startup_error = None;
+                        // 选中即应用：代理启动时固定了配置路径，换文件必须重启它
+                        self.apply_config();
+                    }
                 }
             }
         });
@@ -588,6 +702,29 @@ impl App {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if !s.ok {
+                // 启动阶段就因配置失败时，优先显示真正的原因。
+                // 否则这里只会显示"连不上管理通道"，那是症状不是病因，
+                // 用户看不出是配置文件的问题。
+                if let Some(root_cause) = &self.startup_error {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(200, 70, 70),
+                        "配置无法加载，代理未启动",
+                    );
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(root_cause)
+                                .monospace()
+                                .small()
+                                .color(egui::Color32::from_rgb(150, 60, 60)),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(6.0);
+                    ui.small("修正配置文件后，点击上方路径重新选择即可生效。");
+                    return;
+                }
+
                 ui.colored_label(
                     egui::Color32::from_rgb(200, 70, 70),
                     if s.error.is_empty() {
