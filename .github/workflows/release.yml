@@ -61,20 +61,27 @@ jobs:
       # 这样多行文本不会破坏 YAML 的 run: | 块结构，
       # 也不受引号/缩进/换行转义的影响（踩过两次）。
 
-      - name: 打包（macOS）
+      - name: 打包（macOS，.app bundle）
         if: contains(matrix.target, 'apple-darwin')
         env:
-          README_B64: "UHJveHkgMi4wLjAgLSBtYWNPUwo9PT09PT09PT09PT09PT09PT09CgpTdGVwIDE6IG1ha2UgaXQgZXhlY3V0YWJsZQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpPcGVuIFRlcm1pbmFsLCBjZCBpbnRvIHRoaXMgZm9sZGVyLCBydW46CgogICAgY2htb2QgK3ggcHJveHkKClN0ZXAgMjogc3RhcnQgaXQKLS0tLS0tLS0tLS0tLS0tLQogIEdVSSA6IGRvdWJsZS1jbGljayAicHJveHkiCiAgICAgICAgaWYgbWFjT1MgYmxvY2tzIGl0OiByaWdodC1jbGljayAtPiBPcGVuIC0+IE9wZW4KICBDTEkgOiAuL3Byb3h5IC0tYWdlbnQgY29uZmlnL2FwcGxpY2F0aW9uLnltbAoKQ29uZmlndXJhdGlvbjogY29uZmlnL2FwcGxpY2F0aW9uLnltbAo="
+          README_B64: "UHJveHkgMi4wLjAgLSBtYWNPUwo9PT09PT09PT09PT09PT09PT09CgpTdGFydAotLS0tLQpEb3VibGUtY2xpY2sgIlByb3h5LmFwcCIuIE5vIHRlcm1pbmFsIHdpbmRvdyB3aWxsIGFwcGVhci4KCklmIG1hY09TIGJsb2NrcyBpdCB0aGUgZmlyc3QgdGltZToKICByaWdodC1jbGljayAiUHJveHkuYXBwIiAtPiBPcGVuIC0+IGNsaWNrICJPcGVuIiBpbiB0aGUgZGlhbG9nLgooT25seSBuZWVkZWQgb25jZS4pCgoKVGhlIGNvbmZpZyBmaWxlIGlzIGVtcHR5IGJ5IGRlZmF1bHQKLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KVGhlIGJ1bmRsZWQgY29uZmlnL2FwcGxpY2F0aW9uLnltbCBoYXMgQUxMIHByb3h5IHJ1bGVzIGNvbW1lbnRlZCBvdXQsCnNvIHRoZSBwcm94eSBzdGFydHMgYnV0IGxpc3RlbnMgb24gbm90aGluZyAtIHRoZSBVSSB3aWxsIHNob3cKInJ1bm5pbmciIHdpdGggemVybyBsaXN0ZW5lcnMuCgpFZGl0IHRoZSBjb25maWcgZmlyc3Q6CiAgUHJveHkuYXBwL0NvbnRlbnRzL1Jlc291cmNlcy9jb25maWcvYXBwbGljYXRpb24ueW1sCgpUaGVuIHVzZSB0aGUgVUkgYnV0dG9uIHRvIHBpY2sgdGhhdCBmaWxlLCBvciByZXN0YXJ0IHRoZSBhcHAuCgoKRm9yIG1haW50YWluZXJzOiBDTEkgbW9kZQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCiAgLi9Qcm94eS5hcHAvQ29udGVudHMvTWFjT1MvcHJveHkgLS1hZ2VudCA8Y29uZmlnPgoKVGhpcyBwcmludHMgbG9ncyB0byBzdGRvdXQuIE5vcm1hbGx5IG5vdCBuZWVkZWQuCg=="
+          PLIST_B64: "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPCFET0NUWVBFIHBsaXN0IFBVQkxJQyAiLS8vQXBwbGUvL0RURCBQTElTVCAxLjAvL0VOIiAiaHR0cDovL3d3dy5hcHBsZS5jb20vRFREcy9Qcm9wZXJ0eUxpc3QtMS4wLmR0ZCI+CjxwbGlzdCB2ZXJzaW9uPSIxLjAiPgo8ZGljdD4KICAgIDxrZXk+Q0ZCdW5kbGVOYW1lPC9rZXk+PHN0cmluZz5Qcm94eTwvc3RyaW5nPgogICAgPGtleT5DRkJ1bmRsZURpc3BsYXlOYW1lPC9rZXk+PHN0cmluZz5Qcm94eTwvc3RyaW5nPgogICAgPGtleT5DRkJ1bmRsZUlkZW50aWZpZXI8L2tleT48c3RyaW5nPmNvbS5sdnE0MTAucHJveHk8L3N0cmluZz4KICAgIDxrZXk+Q0ZCdW5kbGVWZXJzaW9uPC9rZXk+PHN0cmluZz4yLjAuMDwvc3RyaW5nPgogICAgPGtleT5DRkJ1bmRsZVNob3J0VmVyc2lvblN0cmluZzwva2V5PjxzdHJpbmc+Mi4wLjA8L3N0cmluZz4KICAgIDxrZXk+Q0ZCdW5kbGVQYWNrYWdlVHlwZTwva2V5PjxzdHJpbmc+QVBQTDwvc3RyaW5nPgogICAgPGtleT5DRkJ1bmRsZUV4ZWN1dGFibGU8L2tleT48c3RyaW5nPnByb3h5PC9zdHJpbmc+CiAgICA8a2V5PkNGQnVuZGxlSWNvbkZpbGU8L2tleT48c3RyaW5nPjwvc3RyaW5nPgogICAgPGtleT5MU01pbmltdW1TeXN0ZW1WZXJzaW9uPC9rZXk+PHN0cmluZz4xMC4xMzwvc3RyaW5nPgogICAgPCEtLSDlo7DmmI7kuLrliY3lj7AgR1VJIOW6lOeUqO+8mkxhdW5jaFNlcnZpY2VzIOS4jeS8mue7meWug+W8gOe7iOerr+eql+WPoyAtLT4KICAgIDxrZXk+TlNIaWdoUmVzb2x1dGlvbkNhcGFibGU8L2tleT48dHJ1ZS8+CiAgICA8a2V5PkxTQXBwbGljYXRpb25DYXRlZ29yeVR5cGU8L2tleT48c3RyaW5nPnB1YmxpYy5hcHAtY2F0ZWdvcnkudXRpbGl0aWVzPC9zdHJpbmc+CjwvZGljdD4KPC9wbGlzdD4K"
         run: |
           set -e
           ARCH="${{ matrix.target }}"
-          DIR="proxy-${ARCH}"
-          mkdir -p "$DIR/config"
-          cp "target/${ARCH}/release/proxy" "$DIR/proxy"
-          cp config/application.yml "$DIR/config/"
-          chmod +x "$DIR/proxy"
-          echo "$README_B64" | base64 -d > "$DIR/README-macos.txt"
-          tar -czf "proxy-${ARCH}.tar.gz" "$DIR"
+          APP="Proxy.app"
+          # .app 是 macOS 的 GUI 应用包格式：
+          # 打包成 .app 双击时 LaunchServices 直接启动，不会弹终端窗口；
+          # 裸的可执行文件双击/从终端跑都会带一个终端。
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/config"
+          cp "target/${ARCH}/release/proxy" "$APP/Contents/MacOS/proxy"
+          chmod +x "$APP/Contents/MacOS/proxy"
+          cp config/application.yml "$APP/Contents/Resources/config/application.yml"
+          echo "$PLIST_B64" | base64 -d > "$APP/Contents/Info.plist"
+          echo "$README_B64" | base64 -d > "README-macos.txt"
+          # 用 ditto 而非 tar 打包，才能保住 .app 的目录属性
+          # （zip 是 .app 在 macOS 上的通用分发格式）
+          zip -qry "proxy-${ARCH}.zip" "$APP" "README-macos.txt"
 
       - name: 打包（Windows）
         if: contains(matrix.target, 'windows')
