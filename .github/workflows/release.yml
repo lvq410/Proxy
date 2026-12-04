@@ -1,6 +1,6 @@
 name: release
 
-# 多端产物：Linux(glibc/musl) / Windows / macOS / Android
+# 多端产物：Linux / Windows / macOS / Android
 on:
   push:
     tags: ['v*']
@@ -12,18 +12,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-          - os: ubuntu-latest
-            target: aarch64-unknown-linux-musl
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: x86_64-apple-darwin
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: ubuntu-latest
-            target: aarch64-linux-android
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl,  gui: false }
+          - { os: ubuntu-latest,  target: aarch64-unknown-linux-musl, gui: false }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc,     gui: true  }
+          - { os: macos-latest,   target: x86_64-apple-darwin,        gui: true  }
+          - { os: macos-latest,   target: aarch64-apple-darwin,       gui: true  }
+          - { os: ubuntu-latest,  target: aarch64-linux-android,      gui: false }
+
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -52,21 +47,77 @@ jobs:
         if: contains(matrix.target, 'android')
         run: cargo ndk -t arm64-v8a build --release --no-default-features
 
-      # Linux musl 是给容器/无头环境用的：GUI 依赖 X11/Wayland 头文件，
-      # musl 静态链接下编不出来，因此关掉 gui feature。
-      - name: 构建（Linux musl，无 GUI）
-        if: contains(matrix.target, 'linux-musl')
+      - name: 构建（无 GUI）
+        if: ${{ !matrix.gui && !contains(matrix.target, 'android') }}
         run: cargo build --release --no-default-features --target ${{ matrix.target }}
 
-      # Windows / macOS 保留 GUI（用户双击即用）
-      - name: 构建（桌面，含 GUI）
-        if: ${{ !contains(matrix.target, 'android') && !contains(matrix.target, 'linux-musl') }}
+      - name: 构建（含 GUI）
+        if: matrix.gui
         run: cargo build --release --target ${{ matrix.target }}
+
+      # ---------- 打包 ----------
+      #
+      # 说明文本以 base64 内联，运行时解码写盘。
+      # 这样多行文本不会破坏 YAML 的 run: | 块结构，
+      # 也不受引号/缩进/换行转义的影响（踩过两次）。
+
+      - name: 打包（macOS）
+        if: contains(matrix.target, 'apple-darwin')
+        env:
+          README_B64: "UHJveHkgMi4wLjAgLSBtYWNPUwo9PT09PT09PT09PT09PT09PT09CgpTdGVwIDE6IG1ha2UgaXQgZXhlY3V0YWJsZQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpPcGVuIFRlcm1pbmFsLCBjZCBpbnRvIHRoaXMgZm9sZGVyLCBydW46CgogICAgY2htb2QgK3ggcHJveHkKClN0ZXAgMjogc3RhcnQgaXQKLS0tLS0tLS0tLS0tLS0tLQogIEdVSSA6IGRvdWJsZS1jbGljayAicHJveHkiCiAgICAgICAgaWYgbWFjT1MgYmxvY2tzIGl0OiByaWdodC1jbGljayAtPiBPcGVuIC0+IE9wZW4KICBDTEkgOiAuL3Byb3h5IC0tYWdlbnQgY29uZmlnL2FwcGxpY2F0aW9uLnltbAoKQ29uZmlndXJhdGlvbjogY29uZmlnL2FwcGxpY2F0aW9uLnltbAo="
+        run: |
+          set -e
+          ARCH="${{ matrix.target }}"
+          DIR="proxy-${ARCH}"
+          mkdir -p "$DIR/config"
+          cp "target/${ARCH}/release/proxy" "$DIR/proxy"
+          cp config/application.yml "$DIR/config/"
+          chmod +x "$DIR/proxy"
+          echo "$README_B64" | base64 -d > "$DIR/README-macos.txt"
+          tar -czf "proxy-${ARCH}.tar.gz" "$DIR"
+
+      - name: 打包（Windows）
+        if: contains(matrix.target, 'windows')
+        shell: pwsh
+        env:
+          README_B64: "UHJveHkgMi4wLjAgLSBXaW5kb3dzCj09PT09PT09PT09PT09PT09PT09PQoKU3RhcnQKLS0tLS0KRG91YmxlLWNsaWNrIHByb3h5LmV4ZSB0byBvcGVuIHRoZSBHVUkuIFRoZSBwcm94eSBzdGFydHMgYXV0b21hdGljYWxseS4KCkNsb3NpbmcgdGhlIHdpbmRvdyBrZWVwcyBpdCBydW5uaW5nIGluIHRoZSBzeXN0ZW0gdHJheS4KVG8gcXVpdCBjb21wbGV0ZWx5LCByaWdodC1jbGljayB0aGUgdHJheSBpY29uIGFuZCBjaG9vc2UgIkV4aXQiLgoKQ29uZmlndXJhdGlvbjogY29uZmlnL2FwcGxpY2F0aW9uLnltbAo="
+        run: |
+          $DIR = "proxy-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "$DIR/config" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/proxy.exe" "$DIR/proxy.exe"
+          Copy-Item "config/application.yml" "$DIR/config/"
+          $bytes = [Convert]::FromBase64String($env:README_B64)
+          [IO.File]::WriteAllBytes("$DIR/README-windows.txt", $bytes)
+          Compress-Archive -Path "$DIR/*" -DestinationPath "proxy-${{ matrix.target }}.zip" -Force
+
+      - name: 打包（Linux）
+        if: contains(matrix.target, 'linux-musl')
+        env:
+          README_B64: "UHJveHkgMi4wLjAgLSBMaW51eAo9PT09PT09PT09PT09PT09PT09CgpSdW46CiAgICAuL3Byb3h5IC0tYWdlbnQgY29uZmlnL2FwcGxpY2F0aW9uLnltbAoKVGhpcyBidWlsZCBoYXMgbm8gR1VJIChtZWFudCBmb3IgY29udGFpbmVycyAvIGhlYWRsZXNzIHNlcnZlcnMpLgpFbmFibGUgdGhlIGFkbWluIHdlYiBwYWdlIGJ5IGFkZGluZyB0byB0aGUgY29uZmlnOgoKICAgIGFkbWluOgogICAgICBwb3J0OiA4MDgwCiAgICAgIGhvc3Q6IDAuMC4wLjAKClRoZW4gb3BlbiBodHRwOi8vPGhvc3Q+OjgwODAvCgpDb25maWd1cmF0aW9uOiBjb25maWcvYXBwbGljYXRpb24ueW1sCg=="
+        run: |
+          set -e
+          ARCH="${{ matrix.target }}"
+          DIR="proxy-${ARCH}"
+          mkdir -p "$DIR/config"
+          cp "target/${ARCH}/release/proxy" "$DIR/proxy"
+          cp config/application.yml "$DIR/config/"
+          chmod +x "$DIR/proxy"
+          echo "$README_B64" | base64 -d > "$DIR/README-linux.txt"
+          tar -czf "proxy-${ARCH}.tar.gz" "$DIR"
+
+      - name: 打包（Android，仅二进制）
+        if: contains(matrix.target, 'android')
+        run: |
+          set -e
+          DIR="proxy-${{ matrix.target }}"
+          mkdir -p "$DIR"
+          cp "target/${{ matrix.target }}/release/proxy" "$DIR/proxy"
+          tar -czf "proxy-${{ matrix.target }}.tar.gz" "$DIR"
 
       - uses: actions/upload-artifact@v4
         with:
           name: proxy-${{ matrix.target }}
           path: |
-            target/${{ matrix.target }}/release/proxy
-            target/${{ matrix.target }}/release/proxy.exe
-          if-no-files-found: ignore
+            proxy-*.tar.gz
+            proxy-*.zip
+          if-no-files-found: error
