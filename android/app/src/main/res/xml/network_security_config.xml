@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  允许对本机 127.0.0.1 使用明文 HTTP。
+
+  Android 9+ 默认禁止明文流量。而本 App 需要读取代理进程的管理接口
+  （http://127.0.0.1:18085/info），它只监听回环地址、不出本机，
+  没有 TLS 的必要。这里**只**对 localhost 放行，其它域名仍禁止明文。
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

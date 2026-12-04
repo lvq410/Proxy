@@ -1,0 +1,84 @@
+[package]
+name = "proxy"
+version = "2.0.0"
+edition = "2021"
+description = "Java 版 SocketProxy 的 Rust 重写：tcp 反向代理 / socks5 / http / 内网穿透 / 私有 WebSocket"
+license = "MIT"
+
+[[bin]]
+name = "proxy"
+path = "src/main.rs"
+
+[dependencies]# 异步运行时与网络
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-native-roots"] }
+futures-util = "0.3"
+
+# 序列化：配置用 yaml，用户存储用 json
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+serde_json = "1"
+
+# 日志：tracing 对应 Java 侧的 slf4j + logback
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+
+# 管理界面/自监控（替代原项目的 actuator + spring-boot-admin）
+axum = "0.7"
+
+# 管理接口的传输层：命名管道（Windows）/ Unix socket，不占 TCP 端口。
+# axum 的 serve 只接 TcpListener，所以需要手写 hyper serve_connection。
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server"] }
+tower = { version = "0.5", features = ["util"] }
+
+# 杂项
+url = "2"
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+
+# LDAP 认证；不启用 TLS 特性，如需 ldaps:// 再打开对应 feature
+ldap3 = { version = "0.11", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# ---------------------------------------------------------------- PC 端 GUI
+# 只在桌面平台编译：Android 走 Kotlin 壳，不需要这套
+# GUI 依赖。optional = true 让它受 `gui` feature 控制：
+# 容器构建用 `--no-default-features` 时**完全不拉这些依赖**。
+#
+# 这点很关键：仅靠 `[cfg(...)]` 是按平台过滤的，linux 容器同样匹配，
+# 于是 eframe → gobject-sys/glib-sys 会被拉进来，交叉编译到 musl 时
+# 因为没有 pkg-config sysroot 直接失败。加 optional 才是真正"关掉"。
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow"], optional = true }
+tray-icon = { version = "0.19", optional = true }
+# 配置文件选择需要系统原生文件对话框，egui 本身不提供
+rfd = { version = "0.14", optional = true }
+
+# 托盘恢复窗口必须直接调 Win32：
+# 窗口最小化后 eframe 停止渲染，request_repaint 也唤不醒，
+# 发 ViewportCommand 不会被处理。只有原生 ShowWindow 能可靠地把它叫回来。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", optional = true, features = [
+    "Win32_Foundation",
+    # 隐藏到托盘时把窗口移出屏幕（窗口真隐藏会让 winit 空转 100% CPU）
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Threading",
+] }
+
+[features]
+default = ["gui"]
+# GUI（桌面窗口 + 托盘 + 文件选择器）。
+#
+# 以下场景**必须** `--no-default-features`：
+#   - 容器构建：交叉编译 musl 时 glib/gobject 找不到 sysroot
+#   - Android：走 Kotlin 壳，不需要这套
+# windows-sys 只被 GUI 的进程管理（停止/重启代理）用到
+gui = ["dep:eframe", "dep:tray-icon", "dep:rfd", "dep:windows-sys"]

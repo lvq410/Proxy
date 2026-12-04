@@ -1,0 +1,72 @@
+name: release
+
+# 多端产物：Linux(glibc/musl) / Windows / macOS / Android
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: ubuntu-latest
+            target: aarch64-linux-android
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: 安装 musl 工具链
+        if: contains(matrix.target, 'linux-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          if [ "${{ matrix.target }}" = "aarch64-unknown-linux-musl" ]; then
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
+          fi
+
+      - name: 安装 Android NDK
+        if: contains(matrix.target, 'android')
+        run: |
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+          cargo install cargo-ndk
+
+      - name: 构建（Android）
+        if: contains(matrix.target, 'android')
+        run: cargo ndk -t arm64-v8a build --release --no-default-features
+
+      # Linux musl 是给容器/无头环境用的：GUI 依赖 X11/Wayland 头文件，
+      # musl 静态链接下编不出来，因此关掉 gui feature。
+      - name: 构建（Linux musl，无 GUI）
+        if: contains(matrix.target, 'linux-musl')
+        run: cargo build --release --no-default-features --target ${{ matrix.target }}
+
+      # Windows / macOS 保留 GUI（用户双击即用）
+      - name: 构建（桌面，含 GUI）
+        if: ${{ !contains(matrix.target, 'android') && !contains(matrix.target, 'linux-musl') }}
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proxy-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/proxy
+            target/${{ matrix.target }}/release/proxy.exe
+          if-no-files-found: ignore

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>登录 - Proxy</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+color:#222;background:#f5f6f7}
+.card{background:#fff;border:1px solid #e3e5e8;border-radius:8px;padding:28px;width:360px}
+h1{font-size:18px;margin:0 0 6px}
+.tip{color:#888;font-size:13px;margin-bottom:18px}
+label{display:block;margin-bottom:6px;color:#555;font-size:13px}
+input{width:100%;padding:9px 11px;border:1px solid #d0d3d6;border-radius:4px;
+font-size:14px;font-family:inherit}
+input:focus{outline:none;border-color:#4a7dff}
+button{width:100%;margin-top:16px;padding:9px;border:0;border-radius:4px;
+background:#4a7dff;color:#fff;font-size:14px;cursor:pointer;font-family:inherit}
+button:hover{background:#3a6dee}
+.hint{margin-top:16px;color:#999;font-size:12px;line-height:1.7}
+</style>
+</head>
+<body>
+<form class="card" method="post" action="/login">
+  <h1>Proxy</h1>
+  <div class="tip">请输入管理员 token</div>
+  <label for="token">管理员 token</label>
+  <input id="token" name="token" type="password" autocomplete="current-password"
+         autofocus placeholder="首次启动时打印在日志中"/>
+  <button type="submit">登录</button>
+  <div class="hint">
+    首次启动时会在日志中打印管理员 token（形如
+    <code>已初始化用户存储</code> 之后那行）。<br>
+    忘记的话，删除 <code>data/users.json</code> 重启即可重新生成。
+  </div>
+</form>
+</body>
+</html>

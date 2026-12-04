@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Proxy 未配置认证器</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:40px;font:14px/1.7 -apple-system,BlinkMacSystemFont,
+"Segoe UI","Microsoft YaHei",sans-serif;color:#222;background:#f5f6f7}
+.card{max-width:640px;margin:0 auto;background:#fff;border:1px solid #e3e5e8;
+border-radius:8px;padding:28px}
+h1{font-size:18px;margin:0 0 12px;color:#c60}
+p{margin:0 0 12px}
+code{background:#f2f4f7;padding:2px 5px;border-radius:3px;
+font-family:ui-monospace,Consolas,monospace;font-size:13px}
+pre{background:#f8f9fb;border:1px solid #e8eaed;border-radius:4px;
+padding:14px;overflow-x:auto;font-size:12.5px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>尚未配置认证器</h1>
+  <p>管理界面需要本地 token 认证器才能登录。请在配置文件中加入
+     下面这段，然后重启代理：</p>
+<pre>auth:
+  authors:
+  - id: local-token
+    type: LocalToken
+    args:
+      userStore: data/users.json</pre>
+  <p>首次启动会生成管理员 token，并打印在日志里：</p>
+<pre>已初始化用户存储: /app/data/users.json
+管理员token(仅本次打印,请立即保存并在管理界面重置):
+   xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre>
+  <p>拿到 token 后刷新本页即可登录。</p>
+  <p style="color:#888;font-size:13px">
+    未配置认证器时管理接口不会对公网开放，这是有意的：避免漏配导致裸奔。
+  </p>
+</div>
+</body>
+</html>

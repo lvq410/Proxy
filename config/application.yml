@@ -1,0 +1,87 @@
+# Rust 版 SocketProxy 配置
+#
+# 字段名与原 Java 版 application.yml 保持一致，可直接沿用既有配置。
+#
+# 差异说明：
+# - 管理接口走命名管道（Windows `\\.\pipe\proxy-admin` / Unix socket），
+#   不监听 TCP 端口。只有配置了 LocalToken 认证器时，才额外开一个端口
+#   供浏览器打开 /author/ 用户管理页。
+# - 桌面端双击 exe 打开图形界面；GUI 会在代理未运行时自动拉起它。
+
+# 连接多久没有数据传输就断开（毫秒）
+maxIdleTime: 60000
+
+admin:
+  # 是否启用管理接口（GUI 需要它取数据，一般不用关）
+  enabled: true
+  # 仅在配置了 LocalToken 认证器时生效：浏览器访问 /author/ 的端口。
+  # 未配置时依次取 management.server.port → server.port → 8080
+  # port: 8080
+  # host: 127.0.0.1
+
+logging:
+  file: logs/proxy.log
+  # 单个文件上限，达到后滚动；缺省 10MB
+  file.max-size: 10MB
+  # 保留多少个历史文件，超出的删除最老的；0 表示不限；缺省 30
+  file.max-history: 30
+  level:
+    root: info
+
+tcp:
+#- port: 80
+#  host: bind-host
+#  target: target:port
+#  proxy: socks5://proxy-server:1080
+#  proxy: http://proxy-server:1080
+#  proxy: pws://proxy-server:80
+#  proxy: pwss://proxy-server:443
+
+socks5:
+#- 1080
+#  或
+#- port: 1080
+#  udpAdvertiseHost: 1.2.3.4
+#  udpPortMin: 10000
+#  udpPortMax: 20000
+
+http:
+#- 80
+
+intranet:
+#- type: entry
+#  port: 80
+#  relay: 82
+#- type: relay
+#  entry: entry-host:port
+#  target: target-host:port
+
+pws:
+#- 80
+#  或
+#- port: 80
+#  auth:
+#    # 引用下方 auth.authors 中声明的认证器id；不配置则该端口不认证
+#    # 客户端通过 pws://用户名:凭据@host:port 携带凭据
+#    # 注意：basic认证的凭据仅base64编码而非加密，开启认证时应确保处于TLS之后
+#    authorId: local-token
+
+auth:
+  authors:
+  # 本地token认证：凭据存于本地文件，可通过管理界面维护
+  # 配置后才会开 TCP 端口提供 /author/ 页面
+  # 首次启动会生成管理员token并打印在日志中
+#  - id: local-token
+#    type: LocalToken
+#    args:
+#      userStore: data/users.json
+  # ldap认证：向ldap服务校验用户名密码
+#  - id: my-ldap
+#    type: Ldap
+#    args:
+#      url: ldap://ldap.example.com:389
+#      baseDn: ou=people,dc=example,dc=com
+#      bindDn: cn=readonly,dc=example,dc=com
+#      bindPassword: readonly-password
+#      userFilter: (uid={0})
+#      cacheMillis: 300000
