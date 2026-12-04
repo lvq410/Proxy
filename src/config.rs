@@ -535,6 +535,47 @@ where
         other => Ok(vec![T::deserialize(other).map_err(D::Error::custom)?]),
     }
 }
+/// 接受数字或字符串形式的端口。
+///
+/// 为什么要宽松：配置里常见
+/// ```yaml
+/// management:
+///   server.port: 8081
+/// server.port: ${management.server.port}   # 占位符展开后变成字符串 "8081"
+/// ```
+/// `${...}` 展开是纯文本替换，展开结果必然是字符串。Spring 的类型转换
+/// 会自动把它转成数字，serde 不会——直接报
+/// `invalid type: string "8081", expected u16`。
+fn de_port_opt<'de, D>(d: D) -> Result<Option<u16>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    use serde::de::Error as _;
+
+    let raw = Option::<serde_yaml::Value>::deserialize(d)?;
+    match raw {
+        None | Some(serde_yaml::Value::Null) => Ok(None),
+        Some(serde_yaml::Value::Number(n)) => n
+            .as_u64()
+            .and_then(|v| u16::try_from(v).ok())
+            .map(Some)
+            .ok_or_else(|| D::Error::custom(format!("端口超出范围: {n}"))),
+        // 字符串：可能是占位符展开的结果，也可能是用户手写了引号
+        Some(serde_yaml::Value::String(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                return Ok(None);
+            }
+            t.parse::<u16>()
+                .map(Some)
+                .map_err(|_| D::Error::custom(format!("非法的端口: {t}")))
+        }
+        Some(other) => Err(D::Error::custom(format!(
+            "端口必须是数字或数字字符串，实际是: {other:?}"
+        ))),
+    }
+}
+
 pub fn parse_str(text: &str) -> Result<Config, String> {
     let mut value: serde_yaml::Value =
         serde_yaml::from_str(text).map_err(|e| format!("yaml 解析失败: {e}"))?;
@@ -738,6 +779,7 @@ pub struct AdminConfig {
     pub enabled: bool,
     /// 显式指定管理端口时**一定**开启 TCP 监听（容器场景推荐）。
     /// 未配置时仅当有 LocalToken 认证器才开，见 `Config::admin_tcp_port`。
+    #[serde(default, deserialize_with = "de_port_opt")]
     pub port: Option<u16>,
     /// 管理接口绑定地址，未配置时取 server.address，再缺省 0.0.0.0
     pub host: Option<String>,
@@ -759,6 +801,7 @@ pub struct ManagementConfig {
 #[derive(Debug, Clone, Derive, Default)]
 #[serde(default)]
 pub struct ManagementServer {
+    #[serde(default, deserialize_with = "de_port_opt")]
     pub port: Option<u16>,
 }
 
@@ -771,6 +814,7 @@ impl ManagementConfig {
 #[derive(Debug, Clone, Derive, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ServerConfig {
+    #[serde(default, deserialize_with = "de_port_opt")]
     pub port: Option<u16>,
     /// 服务绑定地址，原实现用它把管理端口限制在本机
     pub address: Option<String>,
@@ -896,6 +940,29 @@ http: [80, 8080]
 ").unwrap();
         assert_eq!(single.pws.len(), 1);
         assert_eq!(single.pws[0].as_full().port, 90);
+    }
+
+    /// `server.port: ${management.server.port}` 这种写法：
+    /// 占位符展开是纯文本替换，结果必然是字符串，端口字段要能接受。
+    /// 早期版本直接报 `invalid type: string "8081", expected u16`，
+    /// 导致 Java 版的原始配置文件根本无法加载。
+    #[test]
+    fn port_from_placeholder_expansion() {
+        let yaml = "management:
+  server.port: 8081
+server.port: ${management.server.port}
+";
+        let cfg = parse_str(yaml).unwrap();
+        assert_eq!(cfg.admin_port(), 8081);
+    }
+
+    /// 引号包起来的端口也要接受
+    #[test]
+    fn quoted_port_is_accepted() {
+        let cfg = parse_str("server:
+  port: \"9090\"
+").unwrap();
+        assert_eq!(cfg.admin_port(), 9090);
     }
 
     /// 空配置不能报错
