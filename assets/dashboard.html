@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Proxy</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;font:14px/1.6 -apple-system,BlinkMacSystemFont,
+"Segoe UI","Microsoft YaHei",sans-serif;color:#222;background:#f5f6f7}
+.wrap{max-width:1100px;margin:0 auto}
+header{display:flex;align-items:baseline;gap:14px;margin-bottom:16px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}
+.meta{color:#888;font-size:13px}
+.spacer{flex:1}
+.card{background:#fff;border:1px solid #e3e5e8;border-radius:6px;padding:18px;margin-bottom:14px}
+h2{font-size:14px;margin:0 0 12px;color:#444}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 8px;border-bottom:1px solid #f0f1f3;font-size:13px}
+th{color:#666;font-weight:600}
+td.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+button{padding:6px 14px;border:0;border-radius:4px;background:#4a7dff;color:#fff;
+font-size:13px;cursor:pointer;font-family:inherit}
+button:hover{background:#3a6dee}
+button.sm{padding:3px 9px;font-size:12px}
+button.gray{background:#8b9196}
+button.gray:hover{background:#7b8186}
+button.red{background:#e05252}
+button.red:hover{background:#d04242}
+input,select{padding:7px 10px;border:1px solid #d0d3d6;border-radius:4px;
+font-size:13px;font-family:inherit}
+input:focus,select:focus{outline:none;border-color:#4a7dff}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.muted{color:#999}
+.off{color:#c00}
+.on{color:#2a9d4a}
+.tabs{display:flex;gap:4px;margin-bottom:14px}
+.tab{padding:7px 16px;border-radius:5px 5px 0 0;cursor:pointer;font-size:13px;
+background:#e9ebee;color:#555;border:1px solid #e3e5e8;border-bottom:0}
+.tab.active{background:#fff;color:#222;font-weight:600}
+.tabpane{display:none}
+.tabpane.active{display:block}
+.token{background:#fffbe6;border:1px solid #ffe07a;border-radius:4px;
+padding:12px;margin-top:12px;word-break:break-all}
+.token code{display:block;background:#fff;padding:8px;border-radius:3px;
+margin-top:6px;border:1px solid #f0e0a0;font-size:12.5px}
+.err{background:#fdeaea;border:1px solid #f5b5b5;color:#a33;border-radius:4px;
+padding:9px 12px;margin-bottom:12px;font-size:13px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Proxy</h1>
+    <span class="meta" id="ver"></span>
+    <span class="meta" id="uptime"></span>
+    <span class="spacer"></span>
+    <button class="gray sm" onclick="doLogout()">退出登录</button>
+  </header>
+
+  <div class="err hide" id="errBox"></div>
+
+  <div class="tabs">
+    <div class="tab active" data-pane="overview" onclick="switchTab('overview')">概览</div>
+    <div class="tab" data-pane="users" onclick="switchTab('users')">用户管理</div>
+  </div>
+
+  <!-- ========== 概览 ========== -->
+  <div class="tabpane active" id="pane-overview">
+    <div class="card">
+      <h2>监听与连接</h2>
+      <table>
+        <thead><tr>
+          <th>协议</th><th>监听</th><th>活动</th><th>累计</th>
+          <th>上行</th><th>下行</th>
+        </tr></thead>
+        <tbody id="listeners"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>tcp 转发规则</h2>
+      <div class="mono" id="tcprules"><span class="muted">无</span></div>
+    </div>
+
+    <div class="card">
+      <h2>DNS 缓存</h2>
+      <table>
+        <thead><tr><th>域名</th><th>解析结果</th><th>缓存时长</th></tr></thead>
+        <tbody id="dns"><tr><td colspan="3" class="muted">暂无缓存</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>运维</h2>
+      <div class="row">
+        <span>日志级别</span>
+        <select id="logLevel">
+          <option>trace</option><option>debug</option>
+          <option selected>info</option><option>warn</option><option>error</option>
+        </select>
+        <button class="sm" onclick="applyLogLevel()">应用</button>
+        <button class="sm gray" onclick="clearDns()">清空 DNS 缓存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 用户管理 ========== -->
+  <div class="tabpane" id="pane-users">
+    <div class="card">
+      <h2>新增用户</h2>
+      <div class="row">
+        <input id="newUser" placeholder="用户名" style="width:180px"/>
+        <input id="newRemark" placeholder="备注（可选）" style="width:220px"/>
+        <button onclick="addUser()">新增并生成 token</button>
+      </div>
+      <div class="token hide" id="tokenBox"></div>
+    </div>
+
+    <div class="card">
+      <h2>用户列表</h2>
+      <table>
+        <thead><tr>
+          <th>用户名</th><th>备注</th><th>状态</th><th>创建时间</th><th>操作</th>
+        </tr></thead>
+        <tbody id="users"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table>
+      <div style="margin-top:14px">
+        <button class="sm gray" onclick="resetAdmin()">重置管理员 token</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var authorId = null;
+
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+
+function showErr(msg){
+  var b=document.getElementById('errBox');
+  b.textContent=msg; b.classList.remove('hide');
+  setTimeout(function(){ b.classList.add('hide'); }, 6000);
+}
+
+function showToken(title, t){
+  var b=document.getElementById('tokenBox');
+  b.innerHTML='<b>'+esc(title)+'</b>（仅此一次可见，请立即保存）<code>'+esc(t)+'</code>';
+  b.classList.remove('hide');
+}
+
+function switchTab(name){
+  var tabs=document.querySelectorAll('.tab');
+  for(var i=0;i<tabs.length;i++){
+    tabs[i].classList.toggle('active', tabs[i].dataset.pane===name);
+  }
+  var panes=document.querySelectorAll('.tabpane');
+  for(var j=0;j<panes.length;j++){
+    panes[j].classList.toggle('active', panes[j].id==='pane-'+name);
+  }
+  if(name==='users') loadUsers();
+}
+
+function fmtBytes(n){
+  if(n<1024) return n+' B';
+  if(n<1048576) return (n/1024).toFixed(1)+' KB';
+  if(n<1073741824) return (n/1048576).toFixed(1)+' MB';
+  return (n/1073741824).toFixed(2)+' GB';
+}
+
+function fmtUptime(s){
+  var d=Math.floor(s/86400), h=Math.floor(s%86400/3600),
+      m=Math.floor(s%3600/60), sec=s%60;
+  if(d>0) return d+' 天 '+h+' 小时';
+  if(h>0) return h+' 小时 '+m+' 分';
+  if(m>0) return m+' 分 '+sec+' 秒';
+  return sec+' 秒';
+}
+
+// 取仪表盘数据。401 说明会话失效，回登录页。
+function loadStatus(){
+  return fetch('/api/status').then(function(r){
+    if(r.status===401){ location.href='/login'; return null; }
+    return r.json();
+  }).then(function(d){
+    if(!d) return;
+    document.getElementById('ver').textContent='版本 '+d.version;
+    document.getElementById('uptime').textContent='已运行 '+fmtUptime(d.uptimeSecs||0);
+
+    var tb=document.getElementById('listeners');
+    if(!d.listeners || !d.listeners.length){
+      tb.innerHTML='<tr><td colspan="6" class="muted">无监听项</td></tr>';
+    }else{
+      tb.innerHTML=d.listeners.map(function(l){
+        var cls=l.active>0?'on':'muted';
+        return '<tr><td>'+esc(l.protocol)+'</td>'
+          +'<td class="mono">'+esc(l.listener)+'</td>'
+          +'<td class="num '+cls+'">'+l.active+'</td>'
+          +'<td class="num">'+l.total+'</td>'
+          +'<td class="num">'+fmtBytes(l.bytesIn)+'</td>'
+          +'<td class="num">'+fmtBytes(l.bytesOut)+'</td></tr>';
+      }).join('');
+    }
+
+    var tr=document.getElementById('tcprules');
+    tr.innerHTML = (d.tcp && d.tcp.length)
+      ? d.tcp.map(function(s){return esc(s);}).join('<br>')
+      : '<span class="muted">无</span>';
+
+    var dns=document.getElementById('dns');
+    dns.innerHTML = (d.dnsCache && d.dnsCache.length)
+      ? d.dnsCache.map(function(e){
+          return '<tr><td class="mono">'+esc(e.host)+'</td>'
+            +'<td>'+esc((e.ips||[]).join(', '))+'</td>'
+            +'<td class="num'+(e.ageSecs>60?'':'')+'">'+e.ageSecs+' 秒</td></tr>';
+        }).join('')
+      : '<tr><td colspan="3" class="muted">暂无缓存（发生过域名连接后才会出现）</td></tr>';
+
+    if(d.logLevel){
+      var sel=document.getElementById('logLevel');
+      for(var i=0;i<sel.options.length;i++){
+        if(sel.options[i].value===d.logLevel) sel.selectedIndex=i;
+      }
+    }
+  }).catch(function(e){ showErr('加载状态失败：'+e.message); });
+}
+
+function applyLogLevel(){
+  var lv=document.getElementById('logLevel').value;
+  fetch('/loggers',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({configuredLevel:lv})})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(d.ok===false) throw new Error(d.err||'设置失败');
+      showErr('日志级别已设为 '+lv);
+    }).catch(function(e){ showErr(e.message); });
+}
+
+function clearDns(){
+  fetch('/dns/clear',{method:'POST'})
+    .then(function(){ showErr('DNS 缓存已清空'); loadStatus(); })
+    .catch(function(e){ showErr(e.message); });
+}
+
+// ---------- 用户管理 ----------
+
+function loadAuthorId(){
+  if(authorId) return Promise.resolve(authorId);
+  return fetch('/author/list').then(function(r){return r.json();})
+    .then(function(d){
+      authorId=(d.authors||[])[0];
+      if(!authorId) throw new Error('未配置本地 token 认证器');
+      return authorId;
+    });
+}
+
+function loadUsers(){
+  if(document.getElementById('pane-users').classList.contains('active')===false) return;
+  loadAuthorId().then(function(id){
+    return fetch('/author/'+encodeURIComponent(id)+'/users');
+  }).then(function(r){
+    if(r.status===401){ location.href='/login'; return null; }
+    return r.json();
+  }).then(function(d){
+    if(!d) return;
+    var tb=document.getElementById('users');
+    if(!d.users || !d.users.length){
+      tb.innerHTML='<tr><td colspan="5" class="muted">暂无用户</td></tr>';
+      return;
+    }
+    tb.innerHTML=d.users.map(function(u){
+      var t=u.createdAt?new Date(u.createdAt).toLocaleString('zh-CN'):'';
+      var en=u.enabled?'<span class="on">启用</span>':'<span class="off">停用</span>';
+      var n=esc(u.username);
+      return '<tr><td>'+n+'</td>'
+        +'<td class="muted">'+esc(u.remark||'')+'</td>'
+        +'<td>'+en+'</td>'
+        +'<td class="muted">'+t+'</td>'
+        +'<td>'
+        +'<button class="sm" onclick="resetUser(\''+n+'\')">重置 token</button> '
+        +'<button class="sm gray" onclick="toggleUser(\''+n+'\','+(!u.enabled)+')">'
+          +(u.enabled?'停用':'启用')+'</button> '
+        +'<button class="sm red" onclick="delUser(\''+n+'\')">删除</button>'
+        +'</td></tr>';
+    }).join('');
+  }).catch(function(e){ showErr('加载用户失败：'+e.message); });
+}
+
+function addUser(){
+  var u=document.getElementById('newUser').value.trim();
+  if(!u){ showErr('请填写用户名'); return; }
+  var remark=document.getElementById('newRemark').value;
+  loadAuthorId().then(function(id){
+    return fetch('/author/'+encodeURIComponent(id)+'/users',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:u, remark:remark})
+    });
+  }).then(function(r){return r.json();}).then(function(d){
+    if(d.ok===false) throw new Error(d.err||'新增失败');
+    showToken('用户 '+u+' 的 token', d.token);
+    document.getElementById('newUser').value='';
+    document.getElementById('newRemark').value='';
+    loadUsers();
+  }).catch(function(e){ showErr(e.message); });
+}
+
+function resetUser(u){
+  if(!confirm('重置 '+u+' 的 token？原 token 立即失效。')) return;
+  fetch('/author/'+encodeURIComponent(authorId)+'/users/'
+        +encodeURIComponent(u)+'/reset',{method:'POST'})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(d.ok===false) throw new Error(d.err||'重置失败');
+      showToken('用户 '+u+' 的新 token', d.token);
+    }).catch(function(e){ showErr(e.message); });
+}
+
+function toggleUser(u, enabled){
+  fetch('/author/'+encodeURIComponent(authorId)+'/users/'
+        +encodeURIComponent(u)+'/enabled',{
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({enabled:enabled})
+  }).then(function(r){return r.json();})
+    .then(function(d){
+      if(d.ok===false) throw new Error(d.err||'操作失败');
+      loadUsers();
+    }).catch(function(e){ showErr(e.message); });
+}
+
+function delUser(u){
+  if(!confirm('删除用户 '+u+'？该用户将立即无法连接。')) return;
+  fetch('/author/'+encodeURIComponent(authorId)+'/users/'+encodeURIComponent(u),
+        {method:'DELETE'})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(d.ok===false) throw new Error(d.err||'删除失败');
+      loadUsers();
+    }).catch(function(e){ showErr(e.message); });
+}
+
+function resetAdmin(){
+  if(!confirm('重置管理员 token？重置后当前会话失效，需要用新 token 重新登录。')) return;
+  fetch('/author/'+encodeURIComponent(authorId)+'/admin/reset',{method:'POST'})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(d.ok===false) throw new Error(d.err||'重置失败');
+      showToken('新的管理员 token', d.token);
+    }).catch(function(e){ showErr(e.message); });
+}
+
+function doLogout(){
+  var f=document.createElement('form');
+  f.method='POST'; f.action='/logout';
+  document.body.appendChild(f); f.submit();
+}
+
+// ---------- 启动 ----------
+loadStatus();
+setInterval(loadStatus, 1000);
+loadAuthorId().catch(function(){});
+</script>
+</body>
+</html>
