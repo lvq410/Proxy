@@ -9,6 +9,3 @@
 /android/app/build
 /android/local.properties
 /android/app/src/main/jniLibs/
-
-# Android 打包用的配置模板含真实凭据，仓库里只放脱敏示例
-/android/app/src/main/assets/config/application.yml

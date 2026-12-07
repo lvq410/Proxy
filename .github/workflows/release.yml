@@ -17,7 +17,6 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc,     gui: true  }
           - { os: macos-latest,   target: x86_64-apple-darwin,        gui: true  }
           - { os: macos-latest,   target: aarch64-apple-darwin,       gui: true  }
-          - { os: ubuntu-latest,  target: aarch64-linux-android,      gui: false }
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -37,18 +36,8 @@ jobs:
             echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
           fi
 
-      - name: 安装 Android NDK
-        if: contains(matrix.target, 'android')
-        run: |
-          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
-          cargo install cargo-ndk
-
-      - name: 构建（Android）
-        if: contains(matrix.target, 'android')
-        run: cargo ndk -t arm64-v8a build --release --no-default-features
-
       - name: 构建（无 GUI）
-        if: ${{ !matrix.gui && !contains(matrix.target, 'android') }}
+        if: ${{ !matrix.gui }}
         run: cargo build --release --no-default-features --target ${{ matrix.target }}
 
       - name: 构建（含 GUI）
@@ -112,19 +101,73 @@ jobs:
           echo "$README_B64" | base64 -d > "$DIR/README-linux.txt"
           tar -czf "proxy-${ARCH}.tar.gz" "$DIR"
 
-      - name: 打包（Android，仅二进制）
-        if: contains(matrix.target, 'android')
-        run: |
-          set -e
-          DIR="proxy-${{ matrix.target }}"
-          mkdir -p "$DIR"
-          cp "target/${{ matrix.target }}/release/proxy" "$DIR/proxy"
-          tar -czf "proxy-${{ matrix.target }}.tar.gz" "$DIR"
-
       - uses: actions/upload-artifact@v4
         with:
           name: proxy-${{ matrix.target }}
           path: |
             proxy-*.tar.gz
             proxy-*.zip
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------
+  # Android APK
+  #
+  # 单独一个 job：需要 Android SDK + Gradle，且流程是
+  # 「先编出 Rust 二进制 → 拷进 jniLibs → 再让 Gradle 打 APK」。
+  # ------------------------------------------------------------------
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: 安装 Android NDK
+        run: |
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+          cargo install cargo-ndk
+
+      - name: 编译 Rust 二进制
+        run: cargo ndk -t arm64-v8a build --release --no-default-features
+
+      - name: 放入 jniLibs
+        run: |
+          # Android 只允许从 nativeLibraryDir 执行原生代码（app 私有目录是
+          # noexec，Android 10+ 的 W^X 限制），所以二进制必须作为 lib*.so
+          # 由 PackageManager 在安装时解出来。它其实是个可执行 ELF，
+          # 系统只认路径和命名，不会去 dlopen。
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/proxy \
+             android/app/src/main/jniLibs/arm64-v8a/libproxy_bin.so
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: 构建 APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: 重命名并收集
+        run: |
+          set -e
+          SRC=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          [ -n "$SRC" ] || { echo "找不到 APK 产物"; exit 1; }
+          mkdir -p out
+          cp "$SRC" "out/proxy-2.0.0-arm64.apk"
+          ls -lh out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proxy-android-apk
+          path: out/*.apk
           if-no-files-found: error
